@@ -15,17 +15,24 @@ public class AuthService : IAuthService
     private readonly IUsuarioRepository _usuarioRepository;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly ITokenBlacklistRepository _blacklistRepository;
+    private readonly IRolRepository _rolRepository;
+    private readonly IUsuarioRolRepository _usuarioRolRepository;
     private readonly IConfiguration _configuration;
 
+    
     public AuthService(
         IUsuarioRepository usuarioRepository,
         IRefreshTokenRepository refreshTokenRepository,
         ITokenBlacklistRepository blacklistRepository,
+        IRolRepository rolRepository,
+        IUsuarioRolRepository usuarioRolRepository,
         IConfiguration configuration)
     {
         _usuarioRepository = usuarioRepository;
         _refreshTokenRepository = refreshTokenRepository;
         _blacklistRepository = blacklistRepository;
+        _rolRepository = rolRepository;
+        _usuarioRolRepository = usuarioRolRepository;
         _configuration = configuration;
     }
 
@@ -44,13 +51,26 @@ public class AuthService : IAuthService
             Email = dto.Email,
             Telefono = dto.Telefono,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
-            Rol = "Cliente",
             Activo = true,
-            FechaRegistro = DateTime.UtcNow,
+            FechaRegistro = DateTime.UtcNow
         };
 
         var creado = _usuarioRepository.Agregar(usuario);
-        return GenerarAuthResponse(creado);
+
+        // Asignar rol Cliente desde BD
+        var rolCliente = _rolRepository.ObtenerPorNombre("Cliente");
+        if (rolCliente == null)
+            throw new Exception("Rol Cliente no encontrado en BD");
+
+        _usuarioRolRepository.Agregar(new UsuarioRol
+        {
+            UsuarioId = creado.Id,
+            RolId = rolCliente.Id
+        });
+
+        // Recargar usuario con roles
+        var usuarioConRoles = _usuarioRepository.ObtenerPorId(creado.Id)!;
+        return GenerarAuthResponse(usuarioConRoles);
     }
 
     public AuthResponseDTO Login(LoginDTO dto)
@@ -187,19 +207,31 @@ public class AuthService : IAuthService
             RefreshToken = refreshToken,
             Nombre = usuario.Nombre,
             Email = usuario.Email,
-            Rol = usuario.Rol,
+            Rol = usuario.UsuarioRoles.FirstOrDefault()?.Rol?.Nombre ?? "Cliente",
             UltimoLogin = usuario.UltimoLogin
         };
     }
 
-    private string GenerarAccessToken(Usuario usuario)
+   private string GenerarAccessToken(Usuario usuario)
     {
-        var claims = new[]
+        var claimsList = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, usuario.Id.ToString()),
             new Claim(ClaimTypes.Email, usuario.Email),
-            new Claim(ClaimTypes.Role, usuario.Rol)
+            new Claim(ClaimTypes.Role, usuario.UsuarioRoles
+                .FirstOrDefault()?.Rol?.Nombre ?? "Cliente")
         };
+
+        // Agregar permisos del usuario al token
+        var permisos = usuario.UsuarioRoles
+            .SelectMany(ur => ur.Rol!.RolPermisos)
+            .Select(rp => rp.Permiso!.Nombre)
+            .Distinct();
+
+        foreach (var permiso in permisos)
+        {
+            claimsList.Add(new Claim("permiso", permiso));
+        }
 
         var key = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!));
@@ -210,8 +242,8 @@ public class AuthService : IAuthService
         var token = new JwtSecurityToken(
             issuer: _configuration["Jwt:Issuer"],
             audience: _configuration["Jwt:Audience"],
-            claims: claims,
-            expires:  DateTime.UtcNow.AddMinutes(minutes),
+            claims: claimsList,
+            expires: DateTime.UtcNow.AddMinutes(minutes),
             signingCredentials: creds
         );
 
@@ -242,9 +274,11 @@ public class AuthService : IAuthService
             Apellido = usuario.Apellido,
             Email = usuario.Email,
             Telefono = usuario.Telefono,
-            Rol = usuario.Rol,
+            Rol = usuario.UsuarioRoles.FirstOrDefault()?.Rol?.Nombre ?? "Cliente",
             FechaRegistro = usuario.FechaRegistro,
             UltimoLogin = usuario.UltimoLogin
         };
     }
+
+    
 }

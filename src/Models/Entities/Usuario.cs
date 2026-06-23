@@ -8,9 +8,9 @@ public class Usuario
     public string Email { get; set; } = "";
     public string Telefono { get; set; } = "";
     public string PasswordHash { get; set; } = "";
-    public string Rol { get; set; } = "Cliente";
     public bool Activo { get; set; } = true;
     public DateTime FechaRegistro { get; set; } = DateTime.UtcNow;
     public DateTime? UltimoLogin { get; set; }
     public List<RefreshToken> RefreshTokens { get; set; } = new();
+    public List<UsuarioRol> UsuarioRoles { get; set; } = new();
 }

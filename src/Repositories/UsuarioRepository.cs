@@ -18,12 +18,16 @@ public class UsuarioRepository : IUsuarioRepository
     {
         return _context.Usuarios
             .Include(u => u.RefreshTokens)
+            .Include(u => u.UsuarioRoles)
+                .ThenInclude(ur => ur.Rol)
             .FirstOrDefault(u => u.Id == id);
     }
 
     public Usuario? ObtenerPorEmail(string email)
     {
         return _context.Usuarios
+            .Include(u => u.UsuarioRoles)
+                .ThenInclude(ur => ur.Rol)
             .FirstOrDefault(u => u.Email == email);
     }
 
@@ -50,4 +54,5 @@ public class UsuarioRepository : IUsuarioRepository
     {
         return _context.Usuarios.ToList();
     }
+    
 }
